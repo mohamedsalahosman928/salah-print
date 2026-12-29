@@ -404,7 +404,7 @@ V.orders=async()=>{
   ${facts([["أوامر",N(d.totals.count)],["المبيعات",M(d.totals.sales)],["المتبقي عند العملاء",M(d.totals.remaining)],...(pf?[["ربح الأوامر",P(d.totals.profit)]]:[])])}
   ${sheet("",H`${T([["الأمر",o=>H`${act("ord",o.id,o.order_number)}${o.late?H`<br>${chip("متأخر","m")}`:""}`],["التاريخ",o=>D(o.order_date)],["العميل",o=>H`<b>${o.customer_name}</b><br><bdi class="n mute">${o.customer_phone}</bdi>`],["البنود",o=>o.items_text],["المصدر",o=>H`${C().sources[o.source_type]||o.source_type}${o.campaign_name?H`<br><small class="mute">${o.campaign_name}</small>`:""}`],["الحالة",o=>st(o.status)],["الإجمالي",o=>M(o.total_sell_price)],["المدفوع",o=>N(o.paid_amount)],["المتبقي",o=>o.remaining_amount>0?H`<b>${N(o.remaining_amount)}</b>`:N(0)],
     ["الشحن",o=>o.shipping_entered?N(o.shipping_cost):ed?H`<button class="btn sm" data-a="ship" data-id="${o.id}">أدخل</button>`:"لم يُدخل"],...(pf?[["الربح",o=>P(o.net_profit)]]:[]),
-    ["",o=>ed||sees("invoices")?H`<div class="acts">${ed?act("quick",o.id,"سريع"):""}${ed?H`<a class="link" href="#order_edit/${o.id}">تعديل</a>`:""}${sees("invoices")?H`<a class="link" href="#invoice_edit/${o.invoice_id||"order-"+o.id}">فاتورة</a>`:""}${ed?act("ordDel",o.id,"حذف",1):""}</div>`:""]],d.rows,{empty:"مفيش أوامر بالشروط دي في الفترة المختارة."})}
+    ["",o=>H`<div class="acts">${act("track",o.id,"تتبع")}${ed?act("quick",o.id,"سريع"):""}${ed?H`<a class="link" href="#order_edit/${o.id}">تعديل</a>`:""}${sees("invoices")?H`<a class="link" href="#invoice_edit/${o.invoice_id||"order-"+o.id}">فاتورة</a>`:""}${ed?act("ordDel",o.id,"حذف",1):""}</div>`]],d.rows,{empty:"مفيش أوامر بالشروط دي في الفترة المختارة."})}
    ${pages>1?H`<div class="pager"><button class="btn sm" data-a="page" data-id="${d.page-1}" ${d.page<2?H`disabled`:""}>السابق</button><span>صفحة ${d.page} من ${pages}</span><button class="btn sm" data-a="page" data-id="${d.page+1}" ${d.page>=pages?H`disabled`:""}>التالي</button></div>`:""}`)}`;
   return{html,after:el=>filters(el,q)}};
 function filters(el,q){
@@ -418,7 +418,15 @@ A.ord=async id=>{
    ${T([["المنتج",i=>i.product_name||"بند"],["المقاس",i=>i.dimensions],["القطع",i=>N(i.quantity_pieces)],["الخامة",i=>i.material_name?H`${i.material_name} (${N(i.material_qty,3)} ${i.unit_label})`:""],["من التاجر",i=>i.merchant_name||""],["السعر",i=>M(i.sell_price_total)],...(pf?[["تكلفة الخامة",i=>M(i.material_cost_total)]]:[])],o.items)}
    <div class="live"><span>الإجمالي<b>${M(o.total_sell_price)}</b></span><span>المدفوع<b>${M(o.paid_amount)}</b></span><span>المتبقي<b>${M(o.remaining_amount)}</b></span><span>الشحن<b>${o.shipping_entered?M(o.shipping_cost):"لم يُدخل"}</b></span>${pf?H`<span>الربح<b>${P(o.net_profit)}</b></span>`:""}</div>
    ${o.status==="مرتجع"?H`<div class="live"><span>سبب المرتجع<b>${o.return_reason}</b></span><span>شحن المرتجع<b>${M(o.return_shipping_cost)}</b></span><span>الخامة<b>${o.material_recovered==="scrap"?"إتلاف":"إعادة استخدام"}</b></span><span>الخسارة<b>${M(o.return_loss)}</b></span></div>`:""}${o.notes?H`<p style="margin-top:10px;white-space:pre-wrap">${o.notes}</p>`:""}`,
-   can("can_edit_delete_orders")&&sees("orders")?H`<a class="btn main" href="#order_edit/${o.id}" data-close>تعديل الأمر</a>`:"",true)};
+   can("can_edit_delete_orders")&&sees("orders")?H`<a class="btn main" href="#order_edit/${o.id}" data-close>تعديل الأمر</a><button class="btn" data-close data-a="track" data-id="${o.id}">رابط التتبع</button>`:H`<button class="btn" data-close data-a="track" data-id="${o.id}">رابط التتبع</button>`,true)};
+/* رابط تتبع الطلب اللي بيتبعت للعميل */
+A.track=async id=>{
+  const o=await get("/api/orders/"+id),link=new URL("track/",location.href.split(/[?#]/)[0]).href+"#"+o.track_token,shop="Salah Print",name=o.customer_name.trim().split(/\s+/)[0];
+  const d=modal("رابط تتبع الطلب "+o.order_number,H`<p>العميل يفتح الرابط من غير حساب، ويشوف حالة طلبه وبنوده بس. الأسعار والتليفون والعنوان مش بيظهروا.</p><label class="f" style="margin-top:12px">الرابط<input id="tl" readonly dir="ltr" value="${link}"></label><label class="f" style="margin-top:12px">رسالة واتساب<textarea id="tm" rows="5">${`أهلاً ${name}، طلبك رقم ${o.order_number} اتسجل عندنا في ${shop} 💛💙\nتقدر تتابعه في أي وقت من هنا:\n${link}`}</textarea></label>`,
+    H`<button class="btn main" data-wa>ابعت على واتساب</button><button class="btn" data-cp>انسخ الرابط</button><a class="btn" href="${link}" target="_blank" rel="noopener">افتح الصفحة</a>`);
+  $("[data-cp]",d).onclick=()=>copy(link).catch(fail);
+  $("[data-wa]",d).onclick=()=>window.open(waLink(o.customer_phone,$("#tm",d).value),"_blank","noopener")};
+const waLink=(ph,t)=>{let p=(ph||"").replace(/\D/g,"");if(/^01\d{9}$/.test(p))p="2"+p;return`https://wa.me/${p}?text=${encodeURIComponent(t)}`};
 A.quick=(id)=>quick(id,false);A.ship=id=>quick(id,true);
 async function quick(id,ship){
   const o=await get("/api/orders/"+id);
@@ -476,7 +484,7 @@ async function orderPage(id){
     f.onsubmit=async e=>{e.preventDefault();const b=$(".total .btn",f),er=$(".total .err",f);b.disabled=true;er.hidden=true;
       try{const r=await saveStock(id?"PUT":"POST",id?"/api/orders/"+id:"/api/orders",read());
         if(id){toast("التعديل اتحفظ");location.hash="#orders"}
-        else{const d=modal("اتسجل أمر الشغل "+r.order_number,H`<p>العميل: <b>${r.customer_name}</b>. المتبقي عليه ${M(r.remaining_amount)}.</p>`,H`<button class="btn main" data-close>أمر جديد</button>${sees("invoices")?H`<a class="btn" data-close href="#invoice_edit/order-${r.id}">اعمل فاتورة</a>`:""}${sees("orders")?H`<a class="btn" data-close href="#orders">أوامر الشغل</a>`:""}`);d.addEventListener("close",()=>{if(location.hash==="#order_new")route()})}}
+        else{const d=modal("اتسجل أمر الشغل "+r.order_number,H`<p>العميل: <b>${r.customer_name}</b>. المتبقي عليه ${M(r.remaining_amount)}.</p>`,H`<button class="btn main" data-close>أمر جديد</button>${sees("orders")||sees("dashboard")?H`<button class="btn" data-close data-a="track" data-id="${r.id}">ابعت رابط التتبع</button>`:""}${sees("invoices")?H`<a class="btn" data-close href="#invoice_edit/order-${r.id}">اعمل فاتورة</a>`:""}${sees("orders")?H`<a class="btn" data-close href="#orders">أوامر الشغل</a>`:""}`);d.addEventListener("close",()=>{if(location.hash==="#order_new")route()})}}
       catch(x){er.textContent=x.message;er.hidden=false}finally{b.disabled=false}};
     calc()}}}
 
