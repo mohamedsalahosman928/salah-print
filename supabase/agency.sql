@@ -10,3 +10,10 @@ revoke all on salah.agency_plans, salah.agency_ad_days, salah.agency_funds, sala
 create table if not exists salah.agency_guide(id bigint generated always as identity primary key, plan text not null check (plan in ('marketing','promo')), sort int not null default 0, title text not null, body text not null, is_msg boolean not null default false, updated_at timestamptz not null default now());
 alter table salah.agency_guide enable row level security;
 revoke all on salah.agency_guide from public, anon, authenticated;
+create table if not exists salah.agency_videos(id bigint generated always as identity primary key, campaign_id bigint not null, name text not null, fb_ad_id text unique, active boolean not null default true, created_at timestamptz not null default now(), unique(campaign_id,name));
+create table if not exists salah.agency_order_videos(order_id bigint primary key, video_id bigint not null references salah.agency_videos(id));
+create table if not exists salah.agency_video_days(fb_ad_id text not null, ad_name text not null, day text not null check (day ~ '^\d{4}-\d{2}-\d{2}$'), spend numeric not null default 0 check (spend>=0), chats int not null default 0 check (chats>=0), fb_orders int not null default 0 check (fb_orders>=0), updated_at timestamptz not null default now(), primary key(fb_ad_id,day));
+alter table salah.agency_videos enable row level security;
+alter table salah.agency_order_videos enable row level security;
+alter table salah.agency_video_days enable row level security;
+revoke all on salah.agency_videos, salah.agency_order_videos, salah.agency_video_days from public, anon, authenticated;

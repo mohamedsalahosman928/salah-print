@@ -13,13 +13,69 @@ const realDay = (v) => { const s = str(v, 10), d = new Date(s + "T00:00:00Z"); i
 const realMonth = (v) => { const s = str(v, 7); if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(s)) throw bad("الشهر غير صالح"); return s; };
 const monthEnd = (day, add) => new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) + add, 0)).toISOString().slice(0, 10);
 
-async function admin(tx, req) {
+async function currentUser(tx, req) {
   const m = (req.headers.get("authorization") || "").match(/^Bearer ([0-9a-f]{64})$/);
   if (!m) throw new Fail(401, "سجّل الدخول الأول", "auth");
   const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(m[1])))].map((x) => x.toString(16).padStart(2, "0")).join("");
-  const [u] = await tx.unsafe("select u.role from salah.sessions s join salah.users u on u.id=s.user_id where s.token=$1 and s.expires_at>$2 and u.is_active=1", [h, cairo(Date.now())]);
+  const [u] = await tx.unsafe("select u.id, u.role, p.allowed_views_json v, p.can_edit_delete_orders e from salah.sessions s join salah.users u on u.id=s.user_id left join salah.user_permissions p on p.user_id=u.id where s.token=$1 and s.expires_at>$2 and u.is_active=1", [h, cairo(Date.now())]);
   if (!u) throw new Fail(401, "سجّل الدخول الأول", "auth");
-  if (u.role !== "admin") throw new Fail(403, "للمدير فقط", "forbidden");
+  let v = []; try { const a = JSON.parse(u.v || "[]"); if (Array.isArray(a)) v = a; } catch { /* مفيش صلاحيات */ }
+  const adm = u.role === "admin";
+  return { id: String(u.id), admin: adm, ads: adm || v.includes("campaigns"), edit: adm || (Number(u.e) === 1 && (v.includes("orders") || v.includes("dashboard"))), create: adm || v.includes("order_new"), any: adm || ["orders", "order_new", "campaigns", "dashboard"].some((x) => v.includes(x)) };
+}
+const deny = () => new Fail(403, "ليس لديك صلاحية لهذا الإجراء", "forbidden");
+// فيديوهات الإعلانات، واختيار الفيديو في أمر الشغل. لأي موظف حسب صلاحيته
+async function videoRoutes(tx, u, path, method, d) {
+  let m;
+  if (path === "/videos" && method === "GET") {
+    if (!u.any) throw deny();
+    const videos = await tx.unsafe(`select v.id, v.campaign_id, v.name, v.fb_ad_id, v.active, (select count(*)::int from salah.agency_order_videos x join salah.orders o on o.id=x.order_id and o.campaign_id=v.campaign_id where x.video_id=v.id and o.status not in ('ملغي','مرتجع')) as orders from salah.agency_videos v order by v.active desc, v.id desc`, []);
+    const fb = u.ads ? await tx.unsafe("select distinct on (fb_ad_id) fb_ad_id as id, ad_name as name from salah.agency_video_days order by fb_ad_id, day desc", []) : [];
+    return { videos: videos.map((v) => ({ ...v, id: Number(v.id), campaign_id: Number(v.campaign_id) })), fb_ads: fb };
+  }
+  if ((path === "/videos" && method === "POST") || ((m = path.match(/^\/videos\/(\d{1,15})$/)) && method === "PUT")) {
+    if (!u.ads) throw deny();
+    const name = str(d.name, 80), camp = str(d.campaign_id, 15), fb = str(d.fb_ad_id, 30) || null, active = d.active === undefined || !!Number(d.active);
+    if (!name) throw bad("اكتب اسم الفيديو");
+    if (!/^\d+$/.test(camp) || !(await tx.unsafe("select 1 from salah.campaigns where id=$1", [camp])).length) throw bad("اختر الإعلان");
+    if (fb && !/^\d{5,30}$/.test(fb)) throw bad("إعلان فيسبوك غير صالح");
+    if ((await tx.unsafe("select 1 from salah.agency_videos where campaign_id=$1 and name=$2 and id<>$3", [camp, name, m ? m[1] : 0])).length) throw bad("فيه فيديو بنفس الاسم في الإعلان ده");
+    if (fb && (await tx.unsafe("select 1 from salah.agency_videos where fb_ad_id=$1 and id<>$2", [fb, m ? m[1] : 0])).length) throw bad("إعلان فيسبوك ده مربوط بفيديو تاني");
+    const r = m ? await tx.unsafe("update salah.agency_videos set campaign_id=$1, name=$2, fb_ad_id=$3, active=$4 where id=$5 returning id", [camp, name, fb, active, m[1]]) : await tx.unsafe("insert into salah.agency_videos(campaign_id,name,fb_ad_id,active) values($1,$2,$3,$4) returning id", [camp, name, fb, active]);
+    if (!r.length) throw new Fail(404, "الفيديو غير موجود", "not_found"); return { id: Number(r[0].id) };
+  }
+  if ((m = path.match(/^\/videos\/(\d{1,15})$/)) && method === "DELETE") {
+    if (!u.ads) throw deny();
+    if ((await tx.unsafe("select 1 from salah.agency_order_videos x join salah.orders o on o.id=x.order_id where x.video_id=$1 limit 1", [m[1]])).length) throw bad("الفيديو عليه أوردرات. خليه «واقف» بدل الحذف");
+    await tx.unsafe("delete from salah.agency_videos where id=$1", [m[1]]); return true;
+  }
+  if ((m = path.match(/^\/orders\/(\d{1,15})\/video$/)) && method === "GET") {
+    if (!u.any) throw deny();
+    const [v] = await tx.unsafe("select v.id, v.name from salah.agency_order_videos x join salah.agency_videos v on v.id=x.video_id join salah.orders o on o.id=x.order_id and o.campaign_id=v.campaign_id and o.source_type='ad' where x.order_id=$1", [m[1]]);
+    return v ? { id: Number(v.id), name: v.name } : null;
+  }
+  if (m && method === "PUT") {
+    const [o] = await tx.unsafe("select campaign_id, source_type, created_by, created_at from salah.orders where id=$1", [m[1]]);
+    if (!o) throw new Fail(404, "أمر الشغل غير موجود", "not_found");
+    if (!u.edit && !(u.create && String(o.created_by) === u.id && o.created_at >= cairo(Date.now() - 36e5))) throw deny();
+    const id = str(d.video_id, 15);
+    if (!id) { await tx.unsafe("delete from salah.agency_order_videos where order_id=$1", [m[1]]); return true; }
+    if (!/^\d+$/.test(id) || o.source_type !== "ad" || !(await tx.unsafe("select 1 from salah.agency_videos where id=$1 and campaign_id=$2", [id, o.campaign_id])).length) throw bad("الفيديو ده مش تبع الإعلان المختار");
+    await tx.unsafe("insert into salah.agency_order_videos(order_id,video_id) values($1,$2) on conflict(order_id) do update set video_id=excluded.video_id", [m[1], id]); return true;
+  }
+  return undefined;
+}
+// أرقام كل فيديو من أول ما اشتغل
+async function videoStats(tx) {
+  const rows = await tx.unsafe(`select v.id, v.name, v.fb_ad_id, v.active, c.name as campaign, coalesce(f.spend,0) as spend, coalesce(f.chats,0)::int as chats, coalesce(o.orders,0)::int as orders, coalesce(o.profit,0) as profit
+    from salah.agency_videos v left join salah.campaigns c on c.id=v.campaign_id
+    left join (select fb_ad_id, sum(spend) spend, sum(chats) chats from salah.agency_video_days group by 1) f on f.fb_ad_id=v.fb_ad_id
+    left join (select x.video_id, o.campaign_id, count(*) filter (where o.status<>'مرتجع') orders, sum(case when o.status='مرتجع' then -o.return_loss else o.total_sell_price-o.total_material_cost-o.shipping_cost end) profit
+      from salah.agency_order_videos x join salah.orders o on o.id=x.order_id and o.source_type='ad' and o.status<>'ملغي' group by 1,2) o on o.video_id=v.id and o.campaign_id=v.campaign_id
+    order by v.active desc, v.id desc`, []);
+  const [u] = await tx.unsafe(`select count(*)::int as n from salah.orders o where o.source_type='ad' and o.status<>'ملغي' and exists(select 1 from salah.agency_videos v where v.campaign_id=o.campaign_id)
+    and not exists(select 1 from salah.agency_order_videos x join salah.agency_videos v on v.id=x.video_id and v.campaign_id=o.campaign_id where x.order_id=o.id)`, []);
+  return { videos: rows.map((v) => ({ ...v, id: Number(v.id), spend: Number(v.spend), profit: Number(v.profit) })), unassigned: u.n };
 }
 function cleanPlan(d) {
   const list = (v, max) => { if (!Array.isArray(v) || v.length > max) throw bad("بيانات الخطة غير صالحة"); return v; };
@@ -43,7 +99,8 @@ async function month(tx, mo) {
   const months = (await q("select month as m from salah.agency_plans union select distinct left(day,7) from salah.agency_ad_days union select distinct left(order_date,7) from salah.orders order by 1", [])).map((x) => x.m).filter((x) => /^20\d{2}-\d{2}$/.test(x || ""));
   const [sync] = await q("select to_char(max(updated_at) at time zone 'Africa/Cairo','YYYY-MM-DD HH24:MI') as t from salah.agency_ad_days", []);
   const n = Number;
-  return { month: mo, today: cairo(Date.now()).slice(0, 10), plan, months, synced: sync?.t || null, guide: guide.map((g) => ({ ...g, id: n(g.id) })), expenses: n(ex.t),
+  const vs = await videoStats(tx);
+  return { month: mo, ...vs, today: cairo(Date.now()).slice(0, 10), plan, months, synced: sync?.t || null, guide: guide.map((g) => ({ ...g, id: n(g.id) })), expenses: n(ex.t),
     orders: orders.map((o) => ({ ...o, id: n(o.id), sell: n(o.sell), mat: n(o.mat), ship: n(o.ship), shipped: n(o.shipped), dep: n(o.dep), loss: n(o.loss) })),
     ads: ads.map((a) => ({ ...a, spend: n(a.spend) })), funds: funds.map((f) => ({ ...f, id: n(f.id), loan_id: f.loan_id == null ? null : n(f.loan_id), amount: n(f.amount) })), items: items.map((i) => ({ ...i, id: n(i.id) })) };
 }
@@ -52,7 +109,9 @@ async function handle(req) {
   const json = async () => { const t = await req.text(); if (t.length > 50000) throw new Fail(413, "البيانات كبيرة"); try { const d = JSON.parse(t); if (d && typeof d === "object") return d; } catch { /* تحت */ } throw bad("بيانات غير صالحة"); };
   const d = method === "POST" || method === "PUT" ? await json() : null;
   return db.begin(async (tx) => {
-    await admin(tx, req);
+    const u = await currentUser(tx, req), done = await videoRoutes(tx, u, path, method, d);
+    if (done !== undefined) return done;
+    if (!u.admin) throw new Fail(403, "للمدير فقط", "forbidden");
     if (path === "/month" && method === "GET") {
       let mo = url.searchParams.get("m");
       if (!mo) { // الشهر الحالي، ولو مالوش خطة واللي بعده ليه خطة يفتح عليه
