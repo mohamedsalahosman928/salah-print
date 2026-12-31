@@ -39,10 +39,11 @@ async function month(tx, mo) {
   const [ex] = await q("select coalesce(sum(amount),0) as t from salah.expenses where expense_date like $1", [like]);
   const funds = await q("select id, kind, amount, day, done, loan_id, notes from salah.agency_funds order by day, id", []);
   const items = await q("select id, kind, title, details, status, to_char(created_at at time zone 'Africa/Cairo','YYYY-MM-DD') as created from salah.agency_items order by id desc limit 200", []);
+  const guide = await q("select id, plan, title, body, is_msg from salah.agency_guide order by plan, sort, id", []);
   const months = (await q("select month as m from salah.agency_plans union select distinct left(day,7) from salah.agency_ad_days union select distinct left(order_date,7) from salah.orders order by 1", [])).map((x) => x.m).filter((x) => /^20\d{2}-\d{2}$/.test(x || ""));
   const [sync] = await q("select to_char(max(updated_at) at time zone 'Africa/Cairo','YYYY-MM-DD HH24:MI') as t from salah.agency_ad_days", []);
   const n = Number;
-  return { month: mo, today: cairo(Date.now()).slice(0, 10), plan, months, synced: sync?.t || null, expenses: n(ex.t),
+  return { month: mo, today: cairo(Date.now()).slice(0, 10), plan, months, synced: sync?.t || null, guide: guide.map((g) => ({ ...g, id: n(g.id) })), expenses: n(ex.t),
     orders: orders.map((o) => ({ ...o, id: n(o.id), sell: n(o.sell), mat: n(o.mat), ship: n(o.ship), shipped: n(o.shipped), dep: n(o.dep), loss: n(o.loss) })),
     ads: ads.map((a) => ({ ...a, spend: n(a.spend) })), funds: funds.map((f) => ({ ...f, id: n(f.id), loan_id: f.loan_id == null ? null : n(f.loan_id), amount: n(f.amount) })), items: items.map((i) => ({ ...i, id: n(i.id) })) };
 }
@@ -84,6 +85,17 @@ async function handle(req) {
       const r = await tx.unsafe("delete from salah.agency_funds where id=$1 and kind<>'repay' returning id", [m[1]]);
       if (!r.length) throw new Fail(404, "المبلغ غير موجود", "not_found"); return true;
     }
+    if ((path === "/guide" && method === "POST") || ((m = path.match(/^\/guide\/(\d{1,15})$/)) && method === "PUT")) {
+      const title = str(d.title, 160), body = str(d.body, 4000), msg = !!Number(d.is_msg);
+      if (!title || !body) throw bad("اكتب العنوان والكلام");
+      if (m) {
+        const r = await tx.unsafe("update salah.agency_guide set title=$1, body=$2, is_msg=$3, updated_at=now() where id=$4 returning id", [title, body, msg, m[1]]);
+        if (!r.length) throw new Fail(404, "البند غير موجود", "not_found"); return true;
+      }
+      const plan = d.plan === "promo" ? "promo" : "marketing";
+      const [r] = await tx.unsafe("insert into salah.agency_guide(plan,sort,title,body,is_msg) values($1::text,(select coalesce(max(sort),0)+10 from salah.agency_guide where plan=$1::text),$2,$3,$4) returning id", [plan, title, body, msg]); return { id: Number(r.id) };
+    }
+    if ((m = path.match(/^\/guide\/(\d{1,15})$/)) && method === "DELETE") { await tx.unsafe("delete from salah.agency_guide where id=$1", [m[1]]); return true; }
     if (path === "/items" && method === "POST") {
       const kind = ["decision", "problem", "task"].includes(d.kind) ? d.kind : "task", title = str(d.title, 160);
       if (!title) throw bad("اكتب العنوان");

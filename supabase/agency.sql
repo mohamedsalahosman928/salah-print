@@ -7,3 +7,6 @@ alter table salah.agency_ad_days enable row level security;
 alter table salah.agency_funds enable row level security;
 alter table salah.agency_items enable row level security;
 revoke all on salah.agency_plans, salah.agency_ad_days, salah.agency_funds, salah.agency_items from public, anon, authenticated;
+create table if not exists salah.agency_guide(id bigint generated always as identity primary key, plan text not null check (plan in ('marketing','promo')), sort int not null default 0, title text not null, body text not null, is_msg boolean not null default false, updated_at timestamptz not null default now());
+alter table salah.agency_guide enable row level security;
+revoke all on salah.agency_guide from public, anon, authenticated;
