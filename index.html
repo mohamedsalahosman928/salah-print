@@ -99,6 +99,22 @@ tfoot td{font-weight:800;background:var(--head);border-top:1px solid var(--line)
 .ag .txt{padding:12px 16px 14px;line-height:1.85;max-width:75ch}
 .ag .txt p{margin:0 0 6px;overflow-wrap:anywhere}.ag .txt p:last-child{margin:0}
 .ag .txt ul{margin:0 0 6px;padding-inline-start:20px}.ag .txt li{margin-bottom:3px}
+.ag .mm{padding:16px}
+.ag .mm .root{background:var(--solid);color:var(--on-solid);border-radius:4px;padding:9px 16px;font-weight:800;font-size:1.05rem;display:inline-block}
+.ag .mm .trunk{margin-inline-start:22px;border-inline-start:3px solid var(--line);padding-top:16px}
+.ag .mm .br{position:relative;padding-inline-start:28px;padding-bottom:18px}
+.ag .mm .br::before{content:"";position:absolute;inset-inline-start:0;top:20px;width:28px;border-top:3px solid var(--line)}
+.ag .mm .br:last-child{padding-bottom:0}
+.ag .mm .bh{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.ag .mm .bh b{border:1px solid var(--line);border-radius:4px;padding:8px 13px;background:var(--head)}
+.ag .mm .now b{background:var(--magenta);border-color:var(--magenta);color:#fff}
+.ag .mm .hot b{background:var(--yellow);border-color:var(--yellow);color:#1c1a1b}
+.ag .mm ul{list-style:none;margin:0;margin-inline-start:18px;padding:6px 0 0;border-inline-start:2px solid var(--line)}
+.ag .mm li{position:relative;padding:3px 0;padding-inline-start:20px}
+.ag .mm li::before{content:"";position:absolute;inset-inline-start:0;top:17px;width:14px;border-top:2px solid var(--line)}
+.ag .mm label{display:inline-flex;gap:8px;align-items:center;cursor:pointer;min-height:30px}
+.ag .mm input{width:18px;height:18px;flex:0 0 auto}
+.ag .mm .ok{text-decoration:line-through;color:var(--mute)}
 .ag .sheet.msg{border-inline-start:6px solid var(--cyan)}
 .ag .sheet>header .acts{align-items:center}
 @media (max-width:820px){.ag .two{grid-template-columns:minmax(0,1fr)}.ag .band{grid-template-columns:1fr;padding:16px}.ag .band .big{font-size:2.2rem}.ag .tabs{padding:0 6px}.ag .tabs a{padding:9px 9px}}
@@ -631,7 +647,7 @@ V.ads_report=async()=>{const d=await get("/api/ads-report",per());
 A.adDrill=async id=>{const d=await get("/api/ads-report/"+id,per());modal("مرتجعات: "+d.title,H`${T([["سبب المرتجع",r=>H`<b>${r.reason}</b>`],["العدد",r=>N(r.count)],["النسبة",r=>H`<bdi class="n">${r.percent}%</bdi><div class="meter" style="width:150px"><i style="width:${r.percent}%;background:var(--magenta)"></i></div>`],["الخسارة",r=>M(r.loss)]],d.reasons,{empty:"مفيش مرتجعات في الفترة دي."})}${d.orders.length?H`<h3 style="margin-top:14px">الأوردرات المرتجعة</h3>${T([["الأمر",o=>o.order_number],["العميل",o=>o.customer_name],["التاريخ",o=>D(o.order_date)],["السبب",o=>o.return_reason],["الإجمالي",o=>M(o.total_sell_price)],["الخسارة",o=>M(o.return_loss)]],d.orders)}`:""}`,"",true)};
 
 /* ---------- شركة التسويق ---------- */
-const AGT=[["home","الرئيسية"],["marketing","الخطة التسويقية"],["promo","الخطة الترويجية"],["ads","الإعلانات"],["plan","الأرقام"],["money","الفلوس"],["items","القرارات والمشاكل"]];
+const AGT=[["home","الرئيسية"],["map","الخريطة"],["marketing","الخطة التسويقية"],["promo","الخطة الترويجية"],["ads","الإعلانات"],["plan","الأرقام"],["money","الفلوس"],["items","القرارات والمشاكل"]];
 const agUnit=(x,pct)=>{const g=x.price-x.cost-x.ship,s=x.price*pct/100;return{g,s,max:g-s}};
 function agCalc(d){
   const p=d.plan,sum=(a,f)=>a.reduce((t,x)=>t+f(x),0),ok=d.orders.filter(o=>o.status!=="مرتجع"),back=d.orders.filter(o=>o.status==="مرتجع");
@@ -696,10 +712,22 @@ function agText(t){const o=[];let l=null;for(const x of String(t).split("\n")){c
 const agGuide=k=>d=>{const l=(d.guide||[]).filter(g=>g.plan===k);
   return H`<div class="bar"><span class="mute">${k==="marketing"?"بنبيع إيه، لمين، بكام، وليه يشتري مننا.":"هنوصّل ده للناس إزاي وإمتى. الخانات اللي ليها زرار «انسخ» جاهزة تتبعت."}</span><span class="sp"></span><button class="btn" data-a="agGNew" data-id="${k}">أضف بند</button></div>
   ${l.length?l.map(g=>sheet(g.title,agText(g.body),H`<div class="acts">${g.is_msg?H`<button class="btn sm" data-a="agCopy" data-id="${g.id}">انسخ</button>`:""}${act("agGEdit",g.id,"تعديل")}${act("agGDel",g.id,"حذف",1)}</div>`,g.is_msg?"msg":"")):sheet("",H`<div class="empty">لسه مفيش كلام هنا. أضف أول بند.</div>`)}`};
+/* الخريطة الذهنية: كل فرع بند، وكل سطر خطوة ليها علامة. الخطوة الخلصانة متسجلة [x] */
+const agStep=x=>{const m=x.trim().match(/^-?\s*(\[x\])?\s*(.*)$/);return{done:!!m[1],t:m[2]}};
+const agSteps=g=>g.body.split("\n").filter(x=>x.trim()).map(agStep);
+AG_TAB.map=(d,c)=>{const l=(d.guide||[]).filter(g=>g.plan==="map"),all=l.flatMap(agSteps),p=d.plan;
+  return sheet("هتعمل إيه بالترتيب",l.length?H`<div class="mm"><div class="root">Salah Print${p?H`: <bdi class="n">${nf(p.sales,0)}</bdi> جنيه في ${mon(d.month)}`:""}</div>
+   <div class="trunk">${l.map(g=>H`<div class="br ${g.tone}"><div class="bh"><b>${g.title}</b>${act("agGEdit",g.id,"تعديل")}${act("agGDel",g.id,"حذف",1)}</div><ul>${agSteps(g).map((x,i)=>H`<li><label><input type="checkbox" data-step="${g.id}:${i}" ${x.done?H`checked`:""}><span class="${x.done?"ok":""}">${x.t}</span></label></li>`)}</ul></div>`)}</div></div>`:H`<div class="empty">لسه مفيش فروع.</div>`,
+   H`<div class="acts">${all.length?H`<span class="mute">خلص <bdi class="n">${all.filter(x=>x.done).length}</bdi> من <bdi class="n">${all.length}</bdi></span>`:""}<button class="btn sm" data-a="agGNew" data-id="map">أضف فرع</button></div>`)};
+document.addEventListener("change",async e=>{const x=e.target.closest&&e.target.closest("[data-step]");if(!x)return;
+  const[id,n]=x.dataset.step.split(":"),g=agG(id),l=agSteps(g);l[+n].done=x.checked;x.disabled=true;
+  try{const body=l.map(s=>"- "+(s.done?"[x] ":"")+s.t).join("\n");await api("PUT","g:/guide/"+id,{title:g.title,body,is_msg:0,tone:g.tone});g.body=body;reload()}
+  catch(z){x.checked=!x.checked;x.disabled=false;toast(z.message,true)}});
+const agMF=[{k:"title",l:"عنوان الفرع",req:1,full:1},{k:"body",l:"الخطوات، كل سطر خطوة",t:"textarea",rows:7,full:1,req:1,hint:"[x] قدام الخطوة معناها خلصت"},{k:"tone",l:"اللون",t:"select",o:[["","عادي"],["now","عاجل"],["hot","مميز"]]}];
 AG_TAB.marketing=agGuide("marketing");AG_TAB.promo=agGuide("promo");
 const agG=id=>S.ag.guide.find(g=>String(g.id)===String(id)),agGF=[{k:"title",l:"العنوان",req:1,full:1},{k:"body",l:"الكلام",t:"textarea",rows:9,full:1,req:1,hint:"ابدأ السطر بـ - عشان يبقى نقطة"},{k:"is_msg",l:"رسالة جاهزة للنسخ",t:"check",full:1}];
-A.agGNew=k=>{formModal({title:"بند جديد",wide:true,fields:agGF,submit:async x=>{await api("POST","g:/guide",{...x,plan:k});toast("اتضاف");reload()}})};
-A.agGEdit=id=>{formModal({title:"تعديل البند",wide:true,v:agG(id),fields:agGF,submit:async x=>{await api("PUT","g:/guide/"+id,x);toast("اتحفظ");reload()}})};
+A.agGNew=k=>{formModal({title:k==="map"?"فرع جديد":"بند جديد",wide:true,fields:k==="map"?agMF:agGF,submit:async x=>{await api("POST","g:/guide",{...x,plan:k});toast("اتضاف");reload()}})};
+A.agGEdit=id=>{const g=agG(id);formModal({title:g.plan==="map"?"تعديل الفرع":"تعديل البند",wide:true,v:g,fields:g.plan==="map"?agMF:agGF,submit:async x=>{await api("PUT","g:/guide/"+id,x);toast("اتحفظ");reload()}})};
 A.agGDel=id=>del("حذف بند",`حذف "${agG(id).title}"؟`,"g:/guide/"+id);
 A.agCopy=async id=>{const t=agG(id).body;try{await navigator.clipboard.writeText(t)}catch(e){const x=document.createElement("textarea");x.value=t;document.body.append(x);x.select();const ok=document.execCommand("copy");x.remove();if(!ok)throw new Err("المتصفح منع النسخ. علّم على الكلام وانسخه")}toast("اتنسخ")};
 V.agency=async arg=>{

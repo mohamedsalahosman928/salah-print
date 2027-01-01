@@ -17,3 +17,6 @@ alter table salah.agency_videos enable row level security;
 alter table salah.agency_order_videos enable row level security;
 alter table salah.agency_video_days enable row level security;
 revoke all on salah.agency_videos, salah.agency_order_videos, salah.agency_video_days from public, anon, authenticated;
+alter table salah.agency_guide add column if not exists tone text not null default '' check (tone in ('','now','hot'));
+alter table salah.agency_guide drop constraint if exists agency_guide_plan_check;
+alter table salah.agency_guide add constraint agency_guide_plan_check check (plan in ('marketing','promo','map'));
